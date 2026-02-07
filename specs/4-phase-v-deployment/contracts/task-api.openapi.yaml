@@ -1,0 +1,491 @@
+openapi: 3.0.0
+info:
+  title: Phase V Todo Task API
+  version: 1.0.0
+  description: RESTful API for managing tasks with Phase V advanced features (due dates, priorities, tags, recurrence, reminders)
+  contact:
+    name: Phase V Architecture Team
+
+servers:
+  - url: http://localhost:8000
+    description: Local development (Minikube)
+  - url: https://api.example.com
+    description: Production cloud deployment
+
+paths:
+  /health:
+    get:
+      summary: Health check endpoint
+      tags:
+        - Health
+      responses:
+        200:
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: "healthy"
+
+  /tasks:
+    get:
+      summary: List tasks with filtering, searching, and sorting
+      tags:
+        - Tasks
+      parameters:
+        - name: filter_priority
+          in: query
+          description: Filter by priority level
+          schema:
+            type: string
+            enum: [High, Medium, Low]
+        - name: filter_due_date_start
+          in: query
+          description: Filter tasks with due date >= this value (ISO 8601)
+          schema:
+            type: string
+            format: date-time
+        - name: filter_due_date_end
+          in: query
+          description: Filter tasks with due date <= this value (ISO 8601)
+          schema:
+            type: string
+            format: date-time
+        - name: filter_tags
+          in: query
+          description: Filter tasks containing any of these tags (comma-separated)
+          schema:
+            type: string
+            example: "work,urgent"
+        - name: filter_status
+          in: query
+          description: Filter by task status
+          schema:
+            type: string
+            enum: [pending, completed]
+        - name: search
+          in: query
+          description: Search keyword (matches title and description)
+          schema:
+            type: string
+        - name: sort_by
+          in: query
+          description: Sort field
+          schema:
+            type: string
+            enum: [title, due_date, priority, created_at]
+            default: created_at
+        - name: sort_order
+          in: query
+          description: Sort order
+          schema:
+            type: string
+            enum: [asc, desc]
+            default: desc
+        - name: limit
+          in: query
+          description: Number of results per page (max 100)
+          schema:
+            type: integer
+            default: 20
+            maximum: 100
+        - name: offset
+          in: query
+          description: Pagination offset
+          schema:
+            type: integer
+            default: 0
+      responses:
+        200:
+          description: List of tasks
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Task'
+                  total_count:
+                    type: integer
+                  page:
+                    type: integer
+                  limit:
+                    type: integer
+                  offset:
+                    type: integer
+        400:
+          description: Invalid query parameters
+        500:
+          description: Internal server error
+
+    post:
+      summary: Create a new task
+      tags:
+        - Tasks
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TaskCreate'
+      responses:
+        201:
+          description: Task created successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Task'
+        400:
+          description: Invalid request body
+        500:
+          description: Internal server error
+
+  /tasks/{task_id}:
+    get:
+      summary: Get a specific task
+      tags:
+        - Tasks
+      parameters:
+        - name: task_id
+          in: path
+          required: true
+          description: UUID of the task
+          schema:
+            type: string
+            format: uuid
+      responses:
+        200:
+          description: Task details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Task'
+        404:
+          description: Task not found
+        500:
+          description: Internal server error
+
+    put:
+      summary: Update a task
+      tags:
+        - Tasks
+      parameters:
+        - name: task_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TaskUpdate'
+      responses:
+        200:
+          description: Task updated successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Task'
+        400:
+          description: Invalid request body
+        404:
+          description: Task not found
+        500:
+          description: Internal server error
+
+    delete:
+      summary: Delete a task
+      tags:
+        - Tasks
+      parameters:
+        - name: task_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        204:
+          description: Task deleted successfully
+        404:
+          description: Task not found
+        500:
+          description: Internal server error
+
+  /tasks/{task_id}/complete:
+    patch:
+      summary: Mark task as completed
+      tags:
+        - Tasks
+      parameters:
+        - name: task_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        200:
+          description: Task marked as completed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Task'
+        404:
+          description: Task not found
+        500:
+          description: Internal server error
+
+  /reminders:
+    get:
+      summary: List reminders for authenticated user
+      tags:
+        - Reminders
+      parameters:
+        - name: task_id
+          in: query
+          description: Filter reminders by task_id
+          schema:
+            type: string
+            format: uuid
+        - name: status
+          in: query
+          description: Filter by reminder status
+          schema:
+            type: string
+            enum: [pending, delivered, dismissed]
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 20
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            default: 0
+      responses:
+        200:
+          description: List of reminders
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Reminder'
+                  total_count:
+                    type: integer
+
+  /reminders/{reminder_id}/dismiss:
+    patch:
+      summary: Dismiss a reminder
+      tags:
+        - Reminders
+      parameters:
+        - name: reminder_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        200:
+          description: Reminder dismissed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Reminder'
+        404:
+          description: Reminder not found
+
+components:
+  schemas:
+    Task:
+      type: object
+      description: A task with Phase V extended fields
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Unique task identifier
+        user_id:
+          type: string
+          format: uuid
+          description: User who owns this task
+        title:
+          type: string
+          minLength: 1
+          maxLength: 255
+          description: Task title
+        description:
+          type: string
+          nullable: true
+          maxLength: 1000
+          description: Detailed task description
+        status:
+          type: string
+          enum: [pending, completed]
+          description: Task status
+        due_date:
+          type: string
+          format: date-time
+          nullable: true
+          description: When task is due (ISO 8601)
+        priority:
+          type: string
+          enum: [High, Medium, Low]
+          default: Medium
+          description: Task priority level
+        tags:
+          type: array
+          items:
+            type: string
+          maxItems: 10
+          description: Task categorization tags
+        recurring_rule:
+          type: string
+          nullable: true
+          example: "FREQ=WEEKLY;BYDAY=MO"
+          description: RFC 5545 RRULE format for recurring tasks
+        reminder_settings:
+          type: object
+          description: Reminder configuration
+          properties:
+            lead_time_hours:
+              type: array
+              items:
+                type: integer
+                minimum: 0
+                maximum: 720
+              description: Hours before due_date to send reminders
+        created_at:
+          type: string
+          format: date-time
+          description: When task was created
+        updated_at:
+          type: string
+          format: date-time
+          description: When task was last updated
+        completed_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: When task was completed
+
+    TaskCreate:
+      type: object
+      required:
+        - title
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 255
+        description:
+          type: string
+          maxLength: 1000
+        due_date:
+          type: string
+          format: date-time
+          nullable: true
+        priority:
+          type: string
+          enum: [High, Medium, Low]
+          default: Medium
+        tags:
+          type: array
+          items:
+            type: string
+          maxItems: 10
+        recurring_rule:
+          type: string
+          nullable: true
+        reminder_settings:
+          type: object
+          properties:
+            lead_time_hours:
+              type: array
+              items:
+                type: integer
+
+    TaskUpdate:
+      type: object
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 255
+        description:
+          type: string
+          maxLength: 1000
+        due_date:
+          type: string
+          format: date-time
+          nullable: true
+        priority:
+          type: string
+          enum: [High, Medium, Low]
+        tags:
+          type: array
+          items:
+            type: string
+          maxItems: 10
+        recurring_rule:
+          type: string
+          nullable: true
+        reminder_settings:
+          type: object
+          properties:
+            lead_time_hours:
+              type: array
+              items:
+                type: integer
+
+    Reminder:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        task_id:
+          type: string
+          format: uuid
+        user_id:
+          type: string
+          format: uuid
+        reminder_time:
+          type: string
+          format: date-time
+        lead_time_hours:
+          type: integer
+        status:
+          type: string
+          enum: [pending, delivered, dismissed]
+        delivered_at:
+          type: string
+          format: date-time
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+
+    Error:
+      type: object
+      properties:
+        detail:
+          type: string
+          description: Error message
+        status_code:
+          type: integer
+          description: HTTP status code

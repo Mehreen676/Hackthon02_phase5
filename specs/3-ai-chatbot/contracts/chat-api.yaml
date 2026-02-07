@@ -1,0 +1,641 @@
+openapi: 3.0.3
+info:
+  title: AI-Powered Todo Chatbot API
+  description: |
+    REST API for conversational task management using z.ai GLM-4.7 with MCP tools.
+
+    This API extends the Phase II Todo backend with AI chat capabilities:
+    - Natural language task operations (CRUD)
+    - Conversation persistence
+    - Streaming responses (SSE)
+    - Function calling (MCP tools)
+
+    **Authentication**: JWT Bearer token required on all endpoints.
+    **Rate Limiting**: 10 messages per minute per user.
+  version: 3.0.0
+  contact:
+    name: Todo Evolution Hackathon
+    url: https://github.com/panaversity/learn-agentic-ai
+
+servers:
+  - url: https://api.todoapp.example.com
+    description: Production (Render/Railway)
+  - url: http://localhost:8000
+    description: Local development
+
+security:
+  - BearerAuth: []
+
+tags:
+  - name: Chat
+    description: Chat conversation endpoints
+  - name: MCP Tools
+    description: Model Context Protocol tool schemas (for reference)
+
+paths:
+  /api/{user_id}/chat:
+    post:
+      tags:
+        - Chat
+      summary: Send chat message
+      description: |
+        Send a message to the AI assistant and receive a response. Supports:
+        - Creating new conversations (omit `conversation_id`)
+        - Continuing existing conversations (include `conversation_id`)
+        - Streaming responses (set `stream: true`)
+
+        The AI assistant uses MCP tools to perform task operations.
+      operationId: sendChatMessage
+      parameters:
+        - name: user_id
+          in: path
+          required: true
+          schema:
+            type: string
+            example: "user123"
+          description: User ID (must match JWT subject)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChatRequest'
+            examples:
+              new_conversation:
+                summary: New conversation
+                value:
+                  message: "Show me my pending tasks"
+                  stream: false
+              continue_conversation:
+                summary: Continue existing conversation
+                value:
+                  conversation_id: 456
+                  message: "Complete the first one"
+                  stream: false
+              streaming_request:
+                summary: Streaming response
+                value:
+                  conversation_id: 456
+                  message: "Add task to buy groceries"
+                  stream: true
+      responses:
+        '200':
+          description: Chat response (non-streaming)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChatResponse'
+              examples:
+                task_created:
+                  summary: Task created via chat
+                  value:
+                    conversation_id: 456
+                    message_id: 789
+                    response: "✓ Created task: Buy groceries (#123)"
+                    tool_calls:
+                      - name: "add_task"
+                        arguments:
+                          title: "Buy groceries"
+                        result:
+                          task_id: 123
+                          status: "created"
+                list_tasks:
+                  summary: Tasks listed
+                  value:
+                    conversation_id: 456
+                    message_id: 790
+                    response: "You have 5 pending tasks:\n1. Buy groceries (#123)\n2. Finish report (#124)\n..."
+                    tool_calls:
+                      - name: "list_tasks"
+                        arguments:
+                          status: "pending"
+                          limit: 10
+                        result:
+                          tasks:
+                            - id: 123
+                              title: "Buy groceries"
+                              completed: false
+                          count: 5
+        '200 (streaming)':
+          description: Chat response (streaming via SSE)
+          content:
+            text/event-stream:
+              schema:
+                $ref: '#/components/schemas/SSEStreamChunk'
+              examples:
+                stream_sequence:
+                  summary: Complete stream sequence
+                  value: |
+                    data: {"type": "content", "content": "✓ Created"}
+
+                    data: {"type": "content", "content": " task:"}
+
+                    data: {"type": "content", "content": " Buy groceries"}
+
+                    data: {"type": "tool_call", "name": "add_task", "arguments": {"title": "Buy groceries"}}
+
+                    data: {"type": "tool_result", "result": {"task_id": 123, "status": "created"}}
+
+                    data: {"type": "done", "conversation_id": 456, "message_id": 789}
+        '400':
+          description: Bad request (invalid input)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                missing_message:
+                  summary: Missing message field
+                  value:
+                    error: "bad_request"
+                    message: "Missing required field: message"
+                message_too_long:
+                  summary: Message exceeds max length
+                  value:
+                    error: "bad_request"
+                    message: "Message exceeds maximum length of 2000 characters"
+        '401':
+          description: Unauthorized (invalid/missing JWT)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                missing_token:
+                  summary: Missing Authorization header
+                  value:
+                    error: "unauthorized"
+                    message: "Missing or invalid JWT token"
+                user_mismatch:
+                  summary: User ID mismatch
+                  value:
+                    error: "unauthorized"
+                    message: "User ID in path does not match JWT subject"
+        '404':
+          description: Conversation not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                conversation_not_found:
+                  summary: Invalid conversation ID
+                  value:
+                    error: "not_found"
+                    message: "Conversation not found or does not belong to user"
+        '429':
+          description: Rate limit exceeded
+          headers:
+            X-RateLimit-Limit:
+              schema:
+                type: integer
+                example: 10
+              description: Maximum requests per minute
+            X-RateLimit-Remaining:
+              schema:
+                type: integer
+                example: 0
+              description: Requests remaining in current window
+            X-RateLimit-Reset:
+              schema:
+                type: integer
+                example: 1643700000
+              description: Unix timestamp when rate limit resets
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                rate_limit:
+                  summary: Too many requests
+                  value:
+                    error: "rate_limit_exceeded"
+                    message: "Rate limit exceeded: 10 messages per minute. Try again in 45 seconds."
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                server_error:
+                  summary: Generic server error
+                  value:
+                    error: "internal_error"
+                    message: "An unexpected error occurred. Please try again later."
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        JWT token from Phase II Better Auth authentication.
+        Include in Authorization header as: `Bearer <token>`
+
+  schemas:
+    ChatRequest:
+      type: object
+      required:
+        - message
+      properties:
+        message:
+          type: string
+          minLength: 1
+          maxLength: 2000
+          description: User's message to the AI assistant
+          example: "Show me my pending tasks"
+        conversation_id:
+          type: integer
+          nullable: true
+          description: |
+            Existing conversation ID to continue (optional).
+            Omit to create a new conversation.
+          example: 456
+        stream:
+          type: boolean
+          default: false
+          description: Enable streaming responses via Server-Sent Events
+          example: false
+
+    ChatResponse:
+      type: object
+      required:
+        - conversation_id
+        - message_id
+        - response
+      properties:
+        conversation_id:
+          type: integer
+          description: Conversation ID (new or existing)
+          example: 456
+        message_id:
+          type: integer
+          description: Unique ID of the assistant's message
+          example: 789
+        response:
+          type: string
+          description: Assistant's text response
+          example: "✓ Created task: Buy groceries (#123)"
+        tool_calls:
+          type: array
+          nullable: true
+          description: MCP tools invoked during response generation
+          items:
+            $ref: '#/components/schemas/ToolCall'
+
+    ToolCall:
+      type: object
+      required:
+        - name
+        - arguments
+        - result
+      properties:
+        name:
+          type: string
+          description: MCP tool name
+          enum:
+            - add_task
+            - list_tasks
+            - complete_task
+            - delete_task
+            - update_task
+            - get_stats
+            - bulk_complete
+            - bulk_delete
+          example: "add_task"
+        arguments:
+          type: object
+          description: Tool input parameters (schema varies by tool)
+          additionalProperties: true
+          example:
+            title: "Buy groceries"
+            priority: "high"
+        result:
+          type: object
+          description: Tool execution result (schema varies by tool)
+          additionalProperties: true
+          example:
+            task_id: 123
+            status: "created"
+
+    SSEStreamChunk:
+      oneOf:
+        - $ref: '#/components/schemas/ContentChunk'
+        - $ref: '#/components/schemas/ToolCallChunk'
+        - $ref: '#/components/schemas/ToolResultChunk'
+        - $ref: '#/components/schemas/DoneChunk'
+      discriminator:
+        propertyName: type
+
+    ContentChunk:
+      type: object
+      required:
+        - type
+        - content
+      properties:
+        type:
+          type: string
+          enum: [content]
+        content:
+          type: string
+          description: Partial text content
+          example: " Buy groceries"
+
+    ToolCallChunk:
+      type: object
+      required:
+        - type
+        - name
+        - arguments
+      properties:
+        type:
+          type: string
+          enum: [tool_call]
+        name:
+          type: string
+          description: MCP tool name
+          example: "add_task"
+        arguments:
+          type: object
+          description: Tool arguments
+          additionalProperties: true
+
+    ToolResultChunk:
+      type: object
+      required:
+        - type
+        - result
+      properties:
+        type:
+          type: string
+          enum: [tool_result]
+        result:
+          type: object
+          description: Tool execution result
+          additionalProperties: true
+
+    DoneChunk:
+      type: object
+      required:
+        - type
+        - conversation_id
+        - message_id
+      properties:
+        type:
+          type: string
+          enum: [done]
+        conversation_id:
+          type: integer
+          example: 456
+        message_id:
+          type: integer
+          example: 789
+
+    ErrorResponse:
+      type: object
+      required:
+        - error
+        - message
+      properties:
+        error:
+          type: string
+          description: Error code
+          enum:
+            - bad_request
+            - unauthorized
+            - not_found
+            - rate_limit_exceeded
+            - internal_error
+          example: "bad_request"
+        message:
+          type: string
+          description: Human-readable error message
+          example: "Missing required field: message"
+
+    # MCP Tool Schemas (for reference - not REST endpoints)
+
+    AddTaskTool:
+      type: object
+      description: MCP tool for creating a new task
+      properties:
+        name:
+          type: string
+          const: "add_task"
+        description:
+          type: string
+          const: "Create a new task for the user"
+        parameters:
+          type: object
+          required:
+            - title
+          properties:
+            title:
+              type: string
+              minLength: 1
+              maxLength: 200
+              description: Task title
+            description:
+              type: string
+              description: Optional task description
+            priority:
+              type: string
+              enum: [high, medium, low]
+              default: medium
+            due_date:
+              type: string
+              format: date-time
+              description: Due date (ISO 8601)
+            reminder_time:
+              type: string
+              format: date-time
+              description: Reminder time (ISO 8601)
+            recurrence_pattern:
+              type: string
+              enum: [none, daily, weekly, monthly, custom]
+              default: none
+            recurrence_interval:
+              type: integer
+              description: Days between recurrences (for custom pattern)
+            tag_names:
+              type: array
+              items:
+                type: string
+              description: Array of tag names
+
+    ListTasksTool:
+      type: object
+      description: MCP tool for retrieving tasks with filters
+      properties:
+        name:
+          type: string
+          const: "list_tasks"
+        description:
+          type: string
+          const: "Retrieve tasks with optional filtering"
+        parameters:
+          type: object
+          properties:
+            status:
+              type: string
+              enum: [all, pending, completed]
+              default: all
+            priority:
+              type: string
+              enum: [all, high, medium, low]
+              default: all
+            tag:
+              type: string
+              description: Filter by tag name
+            search:
+              type: string
+              description: Search keyword in title/description
+            due_filter:
+              type: string
+              enum: [all, today, tomorrow, this_week, overdue]
+              default: all
+            limit:
+              type: integer
+              default: 10
+              minimum: 1
+              maximum: 100
+
+    CompleteTaskTool:
+      type: object
+      description: MCP tool for marking tasks as complete
+      properties:
+        name:
+          type: string
+          const: "complete_task"
+        description:
+          type: string
+          const: "Mark a task as complete or toggle completion status"
+        parameters:
+          type: object
+          properties:
+            task_id:
+              type: integer
+              description: ID of the task to complete
+            task_title:
+              type: string
+              description: Task title for fuzzy search (if ID unknown)
+
+    DeleteTaskTool:
+      type: object
+      description: MCP tool for deleting tasks
+      properties:
+        name:
+          type: string
+          const: "delete_task"
+        description:
+          type: string
+          const: "Delete a task permanently"
+        parameters:
+          type: object
+          required:
+            - confirm
+          properties:
+            task_id:
+              type: integer
+            task_title:
+              type: string
+            confirm:
+              type: boolean
+              const: true
+              description: Must be true to confirm deletion
+
+    UpdateTaskTool:
+      type: object
+      description: MCP tool for updating task properties
+      properties:
+        name:
+          type: string
+          const: "update_task"
+        description:
+          type: string
+          const: "Update task properties"
+        parameters:
+          type: object
+          required:
+            - task_id
+          properties:
+            task_id:
+              type: integer
+            task_title:
+              type: string
+            new_title:
+              type: string
+            new_description:
+              type: string
+            new_priority:
+              type: string
+              enum: [high, medium, low]
+            new_due_date:
+              type: string
+              format: date-time
+            add_tags:
+              type: array
+              items:
+                type: string
+            remove_tags:
+              type: array
+              items:
+                type: string
+
+    GetStatsTool:
+      type: object
+      description: MCP tool for retrieving task statistics
+      properties:
+        name:
+          type: string
+          const: "get_stats"
+        description:
+          type: string
+          const: "Get task statistics for the user"
+        parameters:
+          type: object
+
+    BulkCompleteTool:
+      type: object
+      description: MCP tool for bulk task completion
+      properties:
+        name:
+          type: string
+          const: "bulk_complete"
+        description:
+          type: string
+          const: "Mark multiple tasks as complete"
+        parameters:
+          type: object
+          properties:
+            task_ids:
+              type: array
+              items:
+                type: integer
+            filter:
+              type: object
+              description: Filter criteria (e.g., {tag: 'work'})
+
+    BulkDeleteTool:
+      type: object
+      description: MCP tool for bulk task deletion
+      properties:
+        name:
+          type: string
+          const: "bulk_delete"
+        description:
+          type: string
+          const: "Delete multiple tasks"
+        parameters:
+          type: object
+          required:
+            - confirm
+          properties:
+            task_ids:
+              type: array
+              items:
+                type: integer
+            confirm:
+              type: boolean
+              const: true

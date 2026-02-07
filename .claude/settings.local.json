@@ -1,0 +1,31 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(git fetch:*)",
+      "Bash(ls:*)",
+      "Bash(bash:*)",
+      "Bash(git config:*)",
+      "Bash(python:*)",
+      "Bash(python3:*)",
+      "Bash(test:*)",
+      "Bash(.specify/scripts/bash/check-prerequisites.sh:*)",
+      "Bash(git add:*)",
+      "Bash(git commit -m \"$\\(cat <<''EOF''\nfeat\\(phase-v\\): Phase 3 Recurring Tasks implementation\n\nImplements complete recurring task functionality with RRULE support:\n\n## Backend Services\n- Task service with recurring_rule validation\n- Event publisher for task-created events via Dapr Pub/Sub\n- Pydantic schemas with RRULE validation \\(task.py, events.py\\)\n- RecurringTaskSchedule model for tracking next occurrences\n\n## Worker Service\n- Recurring task worker consuming task-events from Kafka\n- RRULE calculation handler \\(dateutil.rrule\\)\n- Auto-creation of next recurring task instances\n- Docker image with Python 3.11 runtime\n- Complete test suite \\(15 unit + 8 integration tests\\)\n\n## Infrastructure\n- Kubernetes deployment manifest with Dapr sidecar injection\n- Complete Helm chart \\(Chart.yaml, values.yaml, templates\\)\n- Docker Compose integration with recurring-worker service\n- Dapr component configurations for Pub/Sub\n\n## Files Added/Modified\n- 35+ files across backend, workers, kubernetes, helm, tests\n- Database model extensions \\(RecurringTaskSchedule\\)\n- Schema migration from single file to package structure\n- API endpoints for task creation/update with recurring support\n\nThis completes Phase 3 as per specs/001-phase-v-deployment/tasks.md\n\nCo-Authored-By: Claude Haiku 4.5 <noreply@anthropic.com>\nEOF\n\\)\")",
+      "Bash(.specify/scripts/bash/create-phr.sh:*)",
+      "Bash(git commit:*)",
+      "Bash(chmod:*)",
+      "Bash(apt-get update:*)",
+      "Bash(apt-get install:*)",
+      "Bash(sudo apt-get update:*)",
+      "Bash(sudo apt-get install:*)",
+      "Bash(minikube kubectl:*)",
+      "Bash(__NEW_LINE_29c0412d7ee71153__ echo \"=== STEP 1: Checking Minikube Status ===\")",
+      "Bash(minikube status:*)",
+      "Bash(__NEW_LINE_65c128527136f83e__ echo \"=== Starting Minikube Cluster ===\")",
+      "Bash(minikube start:*)",
+      "Bash(find:*)",
+      "Bash(done)",
+      "Bash(du:*)"
+    ]
+  }
+}
